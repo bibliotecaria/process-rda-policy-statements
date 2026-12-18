@@ -54,9 +54,22 @@ def get_update_list(input_filename):
             else:
                 update_list[row["filename"]] = [row]
 
+def check_markup(rev_markup):
+    markup = rev_markup.strip()
+    if not markup.startswith("<p") or not markup.endswith("</p>"): # this is wrong, we have to fix it
+        markup = "<p>" + markup + "</p>"
+    return(markup)
+
 # returns None for successful update, otherwise error message
-def add_para(div, rev_markup, parano, plist):
-    pass
+def add_para(rev_markup, parano, div):
+    # add paragraph mark up check for rev_markup text 2026-12-31
+    try:
+        markup_element = ET.Element("p")
+        markup_element.text = rev_markup
+        div.insert(parano, markup_element)
+    except Exception as e:
+        return(f"{e.message} Unable to add paragraph {parano+1} [{rev_markup}]")
+    return(None)
 
 # returns None for successful update, otherwise error message
 def replace_para(div, rev_markup, parano, plist):
@@ -77,25 +90,31 @@ def execute_update(div, update_row):
     # get paragraph number from update row in XXupdate.csv
     parano = update_row["Paragraph"]
     parano = int(parano) - 1
-    isnew = (update_row["New"] == "True")
+    isnew = (update_row["New"] == "TRUE")
     print(update_row)
     # get paragraph list of div in DITA file
     plist = div.findall("p")
     ismismatch = False
     if len(plist) < parano:
-        if not isnew:
-            ismismatch = True
-        elif len(plist) < (parano - 1):
+        if isnew:
+            if (len(plist)+1) > parano:
+                ismismatch = False
+            else:
+                ismismatch = True
+        else:
             ismismatch = True
     if ismismatch:
         print_logline(logline("Warning", "Paragraph number mismatch", f"{update_row["filename"]}, {update_row["divID"]}"))
         return(False)
+    para = check_markup(update_row["Revised markup"])
     if update_row["Revised policy for update"] == "DELETE":
         retval = delete_para(div, parano, plist)
         if retval is not None:
             print_logline(logline("Warning", retval, f"{update_row["filename"]}, {update_row["divID"]}"))
     elif isnew:
-        print("New")
+        retval = add_para(para, parano, div)
+        if retval is not None:
+            print_logline(logline("Warning", retval, f"{update_row["filename"]}, {update_row["divID"]}"))
     else:
         print("modify")
 
@@ -126,7 +145,6 @@ def process_update_list(directory, output_directory):
                 else:
                     print(print_logline(logline("Warning", "Div not found", filepath, f"Element with specified ID [{path}] not found.")))
             # write out new file to output_filepath
-            # TO DO 12/04/2026 now deal with changed policy statements
             try:
                 f = open(output_filepath, 'w')
                 tree.write(f, encoding='unicode', method='xml')
